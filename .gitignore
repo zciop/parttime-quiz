@@ -1,0 +1,4 @@
+e2e-shots/
+__pycache__/
+*.pyc
+.DS_Store
