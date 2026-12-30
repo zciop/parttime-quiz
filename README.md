@@ -86,13 +86,12 @@ python3 test_e2e.py
 ## 파일 구조
 
 ```
-index.html                  # 배포되는 단일 정적 앱 (CSS·JS 인라인, 외부 의존 0)
-src/style.css               # 디자인 토큰·레이아웃·@media print
-src/body.html               # 헤더·main·print-root·toast 골격
-src/app.js                  # 파서·생성기·상태·렌더·인쇄·공유
-build.py                    # src/* → index.html 빌드
-LICENSE                     # MIT
+index.html   # 단일 정적 앱 — CSS·JS까지 인라인된 배포 파일 겸 소스 (외부 의존 0)
+README.md    # 이 문서
+LICENSE      # MIT
 ```
+
+작성할 때는 `src/style.css` · `src/body.html` · `src/app.js`로 나눠 관리하고 `build.py`로 `index.html` 한 파일에 합쳤습니다. `test_e2e.py`(Playwright E2E 52체크)는 로컬 작업 환경에서 돌립니다.
 
 ## 배포
 
