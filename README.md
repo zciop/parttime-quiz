@@ -75,23 +75,28 @@ python3 build.py   # src/* → index.html (단일 파일)
 - 공통: 콘솔 에러 0, 페이지 에러 0, 외부 네트워크 요청 0.
 
 ```bash
-# 이 환경 기준 (번들 라이브러리 경로)
-export LD_LIBRARY_PATH=/workspace/.browser-libs/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
-export PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers
+python3 -m pip install playwright
+python3 -m playwright install chromium
 python3 test_e2e.py
 ```
 
-결과 스크린샷·PDF·체크 목록: `/workspace/downloads/parttime-quiz-shots/` (`e2e-result.json`, `parttime-quiz-certificate-a4.pdf`, `parttime-quiz-exam-a4.pdf`).
+결과 스크린샷·PDF·체크 목록은 `e2e-shots/`(환경변수 `PTQ_SHOTS_DIR`로 변경 가능)에 저장됩니다: `e2e-result.json`, `parttime-quiz-certificate-a4.pdf`, `parttime-quiz-exam-a4.pdf`. 같은 검증이 GitHub Actions CI(`.github/workflows/ci.yml`)에서도 실행됩니다.
 
 ## 파일 구조
 
 ```
-index.html   # 단일 정적 앱 — CSS·JS까지 인라인된 배포 파일 겸 소스 (외부 의존 0)
-README.md    # 이 문서
-LICENSE      # MIT
+index.html               # 배포 파일 — src/*를 인라인해 만든 단일 정적 앱 (외부 의존 0)
+src/style.css            # 스타일 소스
+src/body.html            # 본문 마크업 소스
+src/app.js               # 앱 로직 소스
+build.py                 # src/* → index.html 빌드 스크립트 (표준 라이브러리만 사용)
+test_e2e.py              # Playwright E2E 검증 (52체크)
+.github/workflows/ci.yml # GitHub Actions CI — 빌드 재현성 확인 + E2E
+README.md                # 이 문서
+LICENSE                  # MIT
 ```
 
-작성할 때는 `src/style.css` · `src/body.html` · `src/app.js`로 나눠 관리하고 `build.py`로 `index.html` 한 파일에 합쳤습니다. `test_e2e.py`(Playwright E2E 52체크)는 로컬 작업 환경에서 돌립니다.
+`index.html`은 `python3 build.py`로 `src/`에서 다시 만들 수 있고, 빌드 결과가 커밋된 `index.html`과 같은지 CI에서 확인합니다.
 
 ## 배포
 
