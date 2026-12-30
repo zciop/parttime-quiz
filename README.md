@@ -91,10 +91,14 @@ src/style.css               # 디자인 토큰·레이아웃·@media print
 src/body.html               # 헤더·main·print-root·toast 골격
 src/app.js                  # 파서·생성기·상태·렌더·인쇄·공유
 build.py                    # src/* → index.html 빌드
-test_e2e.py                 # Playwright E2E (52 체크)
-.github/workflows/pages.yml # GitHub Pages 배포 워크플로
 LICENSE                     # MIT
 ```
+
+## 배포
+
+- **GitHub Pages** (`main` 브랜치 `/ (root)`, Deploy from a branch) → https://zciop.github.io/parttime-quiz/
+- 저장소: https://github.com/zciop/parttime-quiz (Public, MIT)
+- 별도 빌드 단계 없음: 저장소 루트의 `index.html`이 그대로 서빙됩니다.
 
 ## 라이선스
 
