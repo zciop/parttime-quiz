@@ -27,6 +27,18 @@ def main():
 <meta name="theme-color" content="#FBF6EC">
 <meta property="og:title" content="첫 3일 — 알바 온보딩 퀴즈">
 <meta property="og:description" content="매장 매뉴얼만 붙여넣으면 첫 3일에 물어볼 5문항이 돼요. 링크·인쇄·서명까지, 서버 없이.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="첫 3일">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:url" content="https://zciop.github.io/parttime-quiz/">
+<meta property="og:image" content="https://zciop.github.io/parttime-quiz/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="첫 3일 — 알바 온보딩 퀴즈 화면">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="첫 3일 — 알바 온보딩 퀴즈">
+<meta name="twitter:description" content="매장 매뉴얼만 붙여넣으면 첫 3일에 물어볼 5문항이 돼요. 링크·인쇄·서명까지, 서버 없이.">
+<meta name="twitter:image" content="https://zciop.github.io/parttime-quiz/og.png">
 <link rel="icon" href="{FAVICON}">
 <style>
 {css}
