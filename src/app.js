@@ -566,7 +566,9 @@
     confirmDeleteId: null,
     worker: null,
     print: null,
-    scrollToFeedback: false
+    scrollToFeedback: false,
+    review: null,        // 오답 복습 { indices, pos, picks, finished }
+    sharedResult: null   // #result= 공유 링크로 열었을 때
   };
 
   function normalizeQuestion(q, i) {
@@ -918,9 +920,169 @@
       '</article>';
   }
 
+  /* ---------- 결과 공유 링크 · 공유 결과 카드 (v2) ---------- */
+  function encodeResultCode() {
+    const q = state.quiz, w = state.worker;
+    if (!q || !w) return '';
+    const n = q.questions.length;
+    const score = workerScore(q, w);
+    const pass = effectivePass(q);
+    const payload = { v: 1, n: q.storeName, nm: w.name, s: score, t: n, p: pass, ok: score >= pass, d: w.completedAt || new Date().toISOString() };
+    return b64urlEncode(JSON.stringify(payload));
+  }
+  function buildResultLink() {
+    if (!state.quiz || !state.worker) return '';
+    const share = buildShareLink();
+    const code = encodeResultCode();
+    if (!share || !code) return '';
+    return share + '&result=' + code;
+  }
+  function decodeResult(code) {
+    try {
+      const d = JSON.parse(b64urlDecode(code));
+      if (!d || typeof d !== 'object') return null;
+      const s = Number(d.s), t = Number(d.t), p = Number(d.p);
+      if (!isFinite(s) || !isFinite(t) || t < 1) return null;
+      return {
+        v: 1, n: String(d.n || '우리 매장'), nm: String(d.nm || ''), s: s, t: t,
+        p: isFinite(p) ? p : t, ok: !!d.ok, d: typeof d.d === 'string' ? d.d : ''
+      };
+    } catch (e) { return null; }
+  }
+  function readHashResult() {
+    const m = (location.hash || '').match(/[#&]result=([A-Za-z0-9_-]+)/);
+    return m ? decodeResult(m[1]) : null;
+  }
+  function sharedResultText(r) {
+    return '[첫 3일 숙지 결과] ' + r.n + ' — ' + (r.nm || '알바생') + ' · ' + r.s + '/' + r.t + ' (합격 기준 ' + r.p + '문항 이상) · ' +
+      (r.ok ? '합격' : '재시험 필요') + (r.d ? ' · ' + formatDateKR(r.d) : '');
+  }
+  function renderSharedResult() {
+    const r = state.sharedResult;
+    const pass = !!r.ok;
+    const dateStr = r.d ? formatDateKR(r.d) : '';
+    return '' +
+      '<section class="done-wrap">' +
+        '<article class="certificate card">' +
+          '<p class="cert-kicker">첫 3일 온보딩 · 결과 공유</p>' +
+          '<h2 class="cert-title">' + esc(r.nm || '알바생') + '님 결과</h2>' +
+          '<p class="cert-lead">' + esc(r.n) + ' 첫 3일 숙지 퀴즈</p>' +
+          '<div class="cert-name">' + esc(r.nm || '') + '</div>' +
+          '<div class="cert-meta">' +
+            '<div><span>점수</span><strong>' + r.s + ' / ' + r.t + '</strong></div>' +
+            '<div><span>합격 기준</span><strong>' + r.p + '문항 이상</strong></div>' +
+            '<div><span>완료일</span><strong>' + esc(dateStr) + '</strong></div>' +
+          '</div>' +
+          '<p class="shared-verdict ' + (pass ? 'is-pass' : 'is-fail') + '">' + (pass ? '합격 — 첫 3일 숙지를 마쳤어요 ✓' : '아직 합격 기준에 못 미쳤어요 — 다시 풀어 보세요') + '</p>' +
+          '<div class="action-row center">' +
+            '<button type="button" class="btn btn-primary btn-lg" data-action="copy-shared">결과 텍스트 복사</button>' +
+            '<button type="button" class="btn btn-soft" data-action="open-shared-quiz">' + (state.quiz ? '퀴즈 화면으로 돌아가기' : '퀴즈 열기') + '</button>' +
+          '</div>' +
+          '<p class="helper center">이 카드는 링크에 담긴 결과예요. 점수를 바꾸려면 퀴즈를 다시 풀어 주세요.</p>' +
+        '</article>' +
+      '</section>';
+  }
+
+  /* ---------- 오답 복습 모드 (v2) ---------- */
+  function wrongIndicesOf(q, w) {
+    const out = [];
+    q.questions.forEach(function (item, i) { if (w.answers[i] !== item.answer) out.push(i); });
+    return out;
+  }
+  function renderReview() {
+    const q = state.quiz;
+    const rv = state.review;
+    if (rv.finished) return renderReviewDone();
+    const n = rv.indices.length;
+    const pos = clamp(rv.pos, 0, n - 1);
+    const item = q.questions[rv.indices[pos]];
+    const picked = rv.picks[pos];
+    const revealed = picked !== undefined && picked !== null;
+    const pct = Math.round(((pos + (revealed ? 1 : 0.35)) / n) * 100);
+    const cls = categoryCls(item.category);
+    let optionsHtml;
+    if (item.type === 'ox') {
+      optionsHtml = '<div class="ox-btns">' + [0, 1].map(function (j) {
+        let c = 'ox-btn';
+        if (revealed) {
+          if (j === item.answer) c += ' is-correct';
+          if (j === picked && j !== item.answer) c += ' is-wrong';
+          if (j !== picked && j !== item.answer) c += ' is-dim';
+        }
+        return '<button type="button" class="' + c + '" data-action="review-answer" data-choice="' + j + '" ' + (revealed ? 'disabled' : '') + '>' +
+          '<span class="ox-mark">' + (j === 0 ? 'O' : 'X') + '</span><span class="ox-sub">' + (j === 0 ? '맞아요' : '아니에요') + '</span></button>';
+      }).join('') + '</div>';
+    } else {
+      optionsHtml = '<div class="opt-btns">' + item.options.map(function (opt, j) {
+        let c = 'opt-btn';
+        if (revealed) {
+          if (j === item.answer) c += ' is-correct';
+          if (j === picked && j !== item.answer) c += ' is-wrong';
+          if (j !== picked && j !== item.answer) c += ' is-dim';
+        }
+        return '<button type="button" class="' + c + '" data-action="review-answer" data-choice="' + j + '" ' + (revealed ? 'disabled' : '') + '>' +
+          '<span class="opt-letter">' + (LETTERS[j] || (j + 1)) + '</span><span class="opt-text">' + esc(opt) + '</span>' +
+          (revealed && j === picked ? '<span class="opt-my">내 답</span>' : '') + '</button>';
+      }).join('') + '</div>';
+    }
+    const correctLabel = optionLabel(item, item.answer);
+    const isCorrect = revealed && picked === item.answer;
+    let feedback = '';
+    if (revealed) {
+      feedback = '<div class="feedback ' + (isCorrect ? 'ok' : 'bad') + '" id="feedback">' +
+        '<p class="fb-head">' + (isCorrect ? '이번엔 딱 맞았어요! 👏' : '아직 아쉬워요. 정답은 <b>' + esc(correctLabel) + '</b>예요.') + '</p>' +
+        '<div class="fb-box">' +
+          '<p class="fb-label">왜 이 규칙일까요?</p>' +
+          '<p class="fb-reason">' + esc(item.reason || categoryWhy(item.category)) + '</p>' +
+          '<p class="fb-source">매뉴얼 원문 · “' + esc(item.source || item.body) + '”</p>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-lg btn-block" data-action="review-next">' + (pos === n - 1 ? '복습 결과 보기 →' : '다음 복습 문제 →') + '</button>' +
+      '</div>';
+    }
+    return '' +
+      '<section class="quiz-wrap review-wrap">' +
+        '<div class="review-banner"><span class="chip chip-amber">오답 복습</span><span class="review-banner-text">틀린 문제만 다시 풀어요 · 원래 점수는 그대로예요</span><span class="quiz-count">' + (pos + 1) + ' / ' + n + '</span></div>' +
+        '<div class="progress"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+        '<article class="quiz-card card">' +
+          '<div class="meta-row"><span class="chip ' + cls + '">' + esc(item.category) + '</span><span class="chip chip-type">' + (item.type === 'ox' ? 'O · X' : '객관식') + '</span><span class="chip chip-amber">원래 ' + (rv.indices[pos] + 1) + '번 문제</span></div>' +
+          '<p class="quiz-prompt">' + esc(item.prompt) + '</p>' +
+          '<p class="quiz-body">' + (item.type === 'ox' ? esc(item.body) : clozeHtml(item.body)) + '</p>' +
+          optionsHtml +
+          feedback +
+        '</article>' +
+      '</section>';
+  }
+  function renderReviewDone() {
+    const q = state.quiz;
+    const rv = state.review;
+    const n = rv.indices.length;
+    let ok = 0;
+    rv.indices.forEach(function (qi, k) { if (rv.picks[k] === q.questions[qi].answer) ok++; });
+    const allOk = ok === n;
+    return '' +
+      '<section class="result-wrap review-wrap">' +
+        '<article class="result-card card">' +
+          '<div class="result-top">' +
+            '<div class="score-circle ' + (allOk ? 'pass' : 'fail') + '"><span class="score-num">' + ok + '</span><span class="score-of">/ ' + n + '</span></div>' +
+            '<div class="result-text">' +
+              '<span class="chip ' + (allOk ? 'chip-green' : 'chip-amber') + '">복습 완료</span>' +
+              '<h2 class="result-title">' + (allOk ? '틀린 문제를 모두 맞혔어요!' : '한 번 더 보면 좋은 문제가 ' + (n - ok) + '개 남았어요') + '</h2>' +
+              '<p class="result-sub">' + n + '문항 중 ' + ok + '문항을 맞혔어요. 복습은 연습 기록이고, 원래 결과 점수는 그대로예요.</p>' +
+            '</div>' +
+          '</div>' +
+          '<div class="action-row center" style="margin-top:24px">' +
+            (allOk ? '' : '<button type="button" class="btn btn-primary btn-lg" data-action="review-restart">틀린 문제 다시 복습</button>') +
+            '<button type="button" class="btn btn-soft btn-lg" data-action="end-review">결과로 돌아가기</button>' +
+          '</div>' +
+        '</article>' +
+      '</section>';
+  }
+
   /* ---------- 알바생 ---------- */
   function renderWorker() {
+    if (state.workerView === 'shared' && state.sharedResult) return renderSharedResult();
     if (!state.quiz || !state.quiz.questions.length) return renderWorkerEmpty();
+    if (state.review) return renderReview();
     if (!state.worker) state.worker = loadWorkerSession(state.quiz);
     if (state.workerView === 'quiz') return renderQuizQuestion();
     if (state.workerView === 'result') return renderResult();
@@ -1039,7 +1201,9 @@
     const wrong = [];
     q.questions.forEach(function (item, i) { if (w.answers[i] !== item.answer) wrong.push({ item: item, i: i }); });
     const wrongHtml = wrong.length
-      ? '<h3 class="section-h">틀린 문제 복습</h3>' + wrong.map(function (pair) {
+      ? '<h3 class="section-h">틀린 문제 복습</h3>' +
+        '<button type="button" class="btn btn-soft btn-block review-start" data-action="start-review">틀린 ' + wrong.length + '문항 다시 풀기 →</button>' +
+        wrong.map(function (pair) {
           const item = pair.item, i = pair.i;
           return '<article class="review-card">' +
             '<p class="review-num">' + (i + 1) + '번 · ' + esc(item.category) + '</p>' +
@@ -1115,8 +1279,9 @@
           '<div class="action-row center">' +
             '<button type="button" class="btn btn-primary btn-lg" data-action="print-cert">교육 확인서 인쇄 (A4)</button>' +
             '<button type="button" class="btn btn-soft" data-action="copy-result">결과 요약 복사</button>' +
+            '<button type="button" class="btn btn-soft" data-action="copy-result-link">결과 공유 링크 복사</button>' +
           '</div>' +
-          '<p class="helper center">인쇄 창에서 ‘A4 · 여백 기본’으로 저장하면 확인서 PDF가 돼요.</p>' +
+          '<p class="helper center">인쇄 창에서 ‘A4 · 여백 기본’으로 저장하면 확인서 PDF가 돼요. 공유 링크를 열면 이름·점수·완료일이 담긴 결과 카드가 보여요.</p>' +
         '</article>' +
         '<div class="action-row center" style="margin-top:16px">' +
           '<button type="button" class="btn btn-ghost" data-action="restart-quiz">처음부터 다시 풀기</button>' +
@@ -1674,6 +1839,72 @@
         copyText(text, '결과 요약을 복사했어요');
         break;
       }
+      case 'copy-result-link': {
+        const link = buildResultLink();
+        if (!link) { toast('결과 링크를 만들 수 없어요'); break; }
+        copyText(link, '결과 공유 링크를 복사했어요');
+        break;
+      }
+      case 'copy-shared': {
+        if (!state.sharedResult) break;
+        copyText(sharedResultText(state.sharedResult), '결과 요약을 복사했어요');
+        break;
+      }
+      case 'open-shared-quiz': {
+        state.sharedResult = null;
+        state.workerView = (state.worker && state.worker.phase) ? state.worker.phase : 'intro';
+        try {
+          const cleaned = (location.hash || '').replace(/[#&]result=[A-Za-z0-9_-]+/, '');
+          history.replaceState(null, '', location.href.split('#')[0] + (cleaned && cleaned !== '#' ? cleaned : ''));
+        } catch (err) { /* 무시 */ }
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
+      case 'start-review': {
+        const q = state.quiz; const w = state.worker;
+        if (!q || !w) break;
+        const idx = wrongIndicesOf(q, w);
+        if (!idx.length) { toast('틀린 문제가 없어요'); break; }
+        state.workerView = 'result';
+        state.review = { indices: idx, pos: 0, picks: [], finished: false };
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
+      case 'review-answer': {
+        const rv = state.review;
+        if (!rv || rv.finished) break;
+        if (rv.picks[rv.pos] !== undefined && rv.picks[rv.pos] !== null) break;
+        rv.picks[rv.pos] = Number(trg.dataset.choice);
+        state.scrollToFeedback = true;
+        render();
+        break;
+      }
+      case 'review-next': {
+        const rv = state.review;
+        if (!rv) break;
+        if (rv.pos < rv.indices.length - 1) rv.pos += 1;
+        else rv.finished = true;
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
+      case 'review-restart': {
+        const rv = state.review;
+        if (!rv) break;
+        rv.pos = 0; rv.picks = []; rv.finished = false;
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
+      case 'end-review': {
+        state.review = null;
+        state.workerView = 'result';
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
       default:
         break;
     }
@@ -1744,13 +1975,15 @@
     document.addEventListener('change', onChange);
     window.addEventListener('hashchange', function () {
       const shared = readHashQuiz();
-      if (!shared) return;
-      state.quiz = shared; state.quizSource = 'shared';
-      state.mode = 'worker';
-      state.worker = loadWorkerSession(shared);
-      state.workerView = state.worker.phase || 'intro';
-      render();
-      window.scrollTo(0, 0);
+      if (shared) {
+        state.quiz = shared; state.quizSource = 'shared';
+        state.mode = 'worker';
+        state.worker = loadWorkerSession(shared);
+        state.workerView = state.worker.phase || 'intro';
+      }
+      const res = readHashResult();
+      if (res) { state.sharedResult = res; state.mode = 'worker'; state.workerView = 'shared'; }
+      if (shared || res) { render(); window.scrollTo(0, 0); }
     });
 
     const shared = readHashQuiz();
@@ -1771,6 +2004,8 @@
         }
       }
     }
+    const sharedRes = readHashResult();
+    if (sharedRes) { state.sharedResult = sharedRes; state.mode = 'worker'; state.workerView = 'shared'; }
     render();
   }
 
